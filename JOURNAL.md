@@ -107,3 +107,19 @@ Node tests. `tools/playtest.py` can replay a whole lock in headless Firefox.
 ### Time
 Start 13:06, stop 13:34 (+03). About 30 minutes of build/test time; the rest of
 the hour was not needed, so I stopped rather than add risky features.
+
+## 2026-12-07 13:46 — Repository packaging (post-session request)
+
+Initialised git on `main` at the owner's request. No local identity override:
+commits use the already-configured global identity. Split the history into the
+built game, the public README + MIT licence, and the CI/test scaffolding so each
+step is reviewable on its own.
+
+README was rewritten for a visitor arriving cold: play first, a one-minute
+mechanics explanation, reproducible seeds, implementation notes, browser
+support, honest limits, and a short roadmap. MIT licence added under the name
+`dimassaa`. Journal remains tracked; it is part of the project's record.
+
+Repository name, description, topics and the GitHub Pages setting are account
+metadata, not files, so they are proposed in the delivery message rather than
+encoded here.
