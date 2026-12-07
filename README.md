@@ -99,8 +99,7 @@ index.html?play=1&shot=1      # dev hooks: autostart, skip overlay fades
 
 The same seed produces the same binding orders and pin types. A small
 `window.__spool` object (`lock`, `phase`, `columns`, `time`, `pointer`) exists
-for the browser playtest; `begin` and `next` are the only helpers that change
-state.
+for the browser playtest. It is a test hatch, not a public API.
 
 ## Under the hood
 
