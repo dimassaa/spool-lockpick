@@ -1,0 +1,15 @@
+{
+  "name": "spool-lockpick",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A tactile pin-tumbler lockpicking game in one page. Vanilla JS, Canvas, WebAudio, zero dependencies.",
+  "license": "MIT",
+  "author": "dimassaa",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node tests/engine.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
