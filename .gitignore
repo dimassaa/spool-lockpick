@@ -1,0 +1,19 @@
+# OS cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Logs and local scratch
+*.log
+
+# Present only if tooling is added later; the game itself has no deps.
+node_modules/
+npm-debug.log*
+coverage/

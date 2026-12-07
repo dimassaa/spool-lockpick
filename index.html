@@ -1,0 +1,1619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPOOL — a lockpicking study</title>
+<meta name="description" content="A tactile pin-tumbler lockpicking game in one page. Find the binding pin, listen for the click, let go before you overset.">
+<style>
+  :root{
+    --bg:#05070a;
+    --ink:#e8e2d4;
+    --dim:#8d939b;
+    --faint:#5c636b;
+    --brass:#c9a45e;
+    --brass-hi:#f2d69c;
+    --line:rgba(201,164,94,.30);
+    --panel:rgba(8,11,13,.90);
+    --red:#e05c48;
+    --teal:#6fd6c8;
+    --mono: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+    --serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:
+      radial-gradient(ellipse at 50% 34%, #11171c 0%, #080b0e 55%, #030405 100%);
+    color:var(--ink); font-family:var(--mono);
+    display:grid; place-items:center; overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage{
+    position:relative;
+    width:min(96vw, 1000px, 124vh);
+    aspect-ratio:1000 / 780;
+    container-type:inline-size;
+    user-select:none;
+    -webkit-user-select:none;
+  }
+  #stage.playing{cursor:none}
+  canvas{display:block; width:100%; height:100%; border-radius:5px}
+
+  /* ---------- chrome ---------- */
+  .brand{
+    position:absolute; left:2.6cqw; top:2.1cqw; pointer-events:none;
+    display:flex; flex-direction:column; gap:.35cqw;
+  }
+  .brand h1{
+    margin:0; font-family:var(--serif); font-weight:400;
+    font-size:clamp(20px, 3.1cqw, 34px); letter-spacing:.34em; line-height:1;
+    color:var(--brass-hi); text-shadow:0 0 18px rgba(201,164,94,.16);
+  }
+  .brand .sub{
+    font-size:clamp(7px, .95cqw, 10px); letter-spacing:.34em; text-transform:uppercase;
+    color:var(--faint);
+  }
+  .stats{
+    position:absolute; right:2.6cqw; top:2.2cqw; display:flex; gap:2.1cqw;
+    pointer-events:none; text-align:right;
+  }
+  .stat{display:flex; flex-direction:column; gap:.4cqw}
+  .stat span{
+    font-size:clamp(6px, .82cqw, 9px); letter-spacing:.26em; text-transform:uppercase; color:var(--faint);
+  }
+  .stat b{
+    font-weight:500; font-size:clamp(11px, 1.35cqw, 15px); letter-spacing:.08em; color:var(--ink);
+    font-variant-numeric:tabular-nums;
+  }
+  .stat b.hot{color:var(--brass-hi)}
+  .pips{display:flex; gap:.35cqw; margin-top:.32cqw; justify-content:flex-end; min-height:.9cqw}
+  .pip{width:.7cqw; height:.7cqw; border:1px solid rgba(201,164,94,.45); border-radius:1px; background:rgba(0,0,0,.25)}
+  .pip.on{background:var(--brass); border-color:var(--brass-hi); box-shadow:0 0 6px rgba(242,214,156,.55)}
+
+  .legend{
+    position:absolute; left:2.6cqw; bottom:1.9cqw; display:flex; gap:2cqw; flex-wrap:wrap;
+    pointer-events:none; color:var(--faint); font-size:clamp(7px, .9cqw, 10px); letter-spacing:.12em;
+    max-width:64%;
+  }
+  .legend kbd{
+    font-family:var(--mono); font-size:inherit; letter-spacing:.12em; color:var(--dim);
+    border:1px solid rgba(141,147,155,.28); border-bottom-color:rgba(141,147,155,.45);
+    border-radius:2px; padding:.22em .45em; background:rgba(255,255,255,.025); margin-right:.45em;
+  }
+  .corner{
+    position:absolute; right:2.6cqw; bottom:1.9cqw; display:flex; align-items:center; gap:1.4cqw;
+    font-size:clamp(7px, .9cqw, 10px); letter-spacing:.14em; color:var(--faint);
+  }
+  .corner .seed{color:#4c535b}
+  .soundbtn{
+    pointer-events:auto; cursor:pointer; font:inherit; font-size:inherit; letter-spacing:.14em;
+    color:var(--dim); background:none; border:1px solid rgba(141,147,155,.28); border-radius:2px;
+    padding:.32em .6em;
+  }
+  .soundbtn:hover{color:var(--ink); border-color:rgba(201,164,94,.5)}
+  .soundbtn:focus-visible{outline:1px solid var(--brass); outline-offset:2px}
+
+  /* ---------- toast ---------- */
+  .toast{
+    position:absolute; left:50%; top:10.2cqw; transform:translate(-50%,-6px);
+    max-width:74%; padding:.85em 1.2em;
+    background:rgba(7,10,12,.93); border:1px solid rgba(201,164,94,.26); border-left:2px solid var(--brass);
+    border-radius:2px; font-size:clamp(8px, 1.02cqw, 12px); letter-spacing:.09em; line-height:1.5;
+    color:#d9d2c3; opacity:0; transition:opacity .22s ease, transform .22s ease;
+    pointer-events:none; text-align:center; box-shadow:0 10px 40px rgba(0,0,0,.5);
+  }
+  .toast.show{opacity:1; transform:translate(-50%,0)}
+  .toast.warn{border-left-color:var(--red)}
+  .toast.warn b{color:#f0a396; font-weight:500}
+
+  /* ---------- overlays ---------- */
+  .overlay{
+    position:absolute; inset:0; display:grid; place-items:center;
+    background:radial-gradient(ellipse at 50% 50%, rgba(5,8,10,.38), rgba(3,5,6,.80));
+    backdrop-filter:blur(3px); -webkit-backdrop-filter:blur(3px);
+    opacity:0; visibility:hidden; transition:opacity .28s ease, visibility .28s;
+    z-index:5; padding:4cqw;
+  }
+  .overlay.show{opacity:1; visibility:visible}
+  .instant .overlay{transition:none !important}
+  .panel{
+    width:min(56cqw, 560px); padding:3.6cqw 3.9cqw 3cqw;
+    background:linear-gradient(160deg, rgba(17,21,24,.96), rgba(7,9,11,.97));
+    border:1px solid rgba(201,164,94,.32);
+    box-shadow:0 40px 100px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,235,190,.06);
+    position:relative;
+  }
+  .panel::before, .panel::after{
+    content:""; position:absolute; width:1.2cqw; height:1.2cqw; border-color:var(--brass); border-style:solid;
+  }
+  .panel::before{left:-1px; top:-1px; border-width:1px 0 0 1px}
+  .panel::after{right:-1px; bottom:-1px; border-width:0 1px 1px 0}
+  .eyebrow{
+    font-size:clamp(7px, .88cqw, 10px); letter-spacing:.34em; text-transform:uppercase; color:var(--brass);
+    margin-bottom:1.7cqw;
+  }
+  .panel h1, .panel h2{
+    font-family:var(--serif); font-weight:400; letter-spacing:.24em; margin:0;
+    color:var(--brass-hi); line-height:1;
+  }
+  .panel h1{font-size:clamp(38px, 7.2cqw, 78px); text-indent:.12em}
+  .panel h2{font-size:clamp(30px, 5.6cqw, 60px); text-indent:.1em}
+  .rule{height:1px; background:linear-gradient(90deg, rgba(201,164,94,.55), rgba(201,164,94,.05)); margin:2.1cqw 0 1.9cqw}
+  .lede{
+    margin:0 0 2.2cqw; font-family:var(--serif); font-size:clamp(12px, 1.55cqw, 17px); line-height:1.55;
+    color:#cfc8b8; letter-spacing:.01em; max-width:46ch;
+  }
+  .keys{display:grid; gap:1.05cqw; margin:0 0 2.4cqw}
+  .keyrow{display:flex; align-items:center; gap:1.1cqw; font-size:clamp(8px, 1cqw, 12px); color:var(--dim); letter-spacing:.08em}
+  .keyrow kbd{
+    min-width:5.4cqw; text-align:center; padding:.5em .6em; letter-spacing:.14em;
+    border:1px solid rgba(201,164,94,.32); border-bottom-width:2px; border-radius:2px;
+    color:var(--brass-hi); background:rgba(201,164,94,.05); font-family:var(--mono); font-size:inherit;
+  }
+  .keyrow em{font-style:normal; color:#b7afa0}
+  .begin{
+    display:flex; align-items:center; justify-content:space-between; gap:1.5cqw; width:100%;
+    padding:1.05em 1.3em; cursor:pointer; font:inherit; font-size:clamp(9px, 1.08cqw, 13px);
+    letter-spacing:.24em; text-transform:uppercase; color:#171208;
+    background:linear-gradient(180deg, #ecd39c, #c9a45e 55%, #a7854a);
+    border:0; border-radius:2px; box-shadow:0 1px 0 rgba(255,245,220,.5) inset, 0 8px 30px rgba(201,164,94,.16);
+    transition:filter .15s ease, transform .1s ease;
+  }
+  .begin:hover{filter:brightness(1.08)}
+  .begin:active{transform:translateY(1px)}
+  .begin span{opacity:.55; font-size:.9em; letter-spacing:.12em}
+  .fine{margin:1.6cqw 0 0; font-size:clamp(7px, .84cqw, 10px); letter-spacing:.13em; color:var(--faint); text-align:center}
+  .readout{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:1.5cqw; margin:0 0 2.6cqw;
+    border-top:1px solid rgba(201,164,94,.15); border-bottom:1px solid rgba(201,164,94,.15);
+    padding:1.7cqw 0;
+  }
+  .readout div{display:flex; flex-direction:column; gap:.55cqw}
+  .readout span{font-size:clamp(6px, .8cqw, 9px); letter-spacing:.24em; text-transform:uppercase; color:var(--faint)}
+  .readout b{font-weight:400; font-size:clamp(15px, 2.1cqw, 24px); color:var(--ink); letter-spacing:.05em; font-variant-numeric:tabular-nums}
+  .winline{font-family:var(--serif); color:#bdb5a5; font-size:clamp(10px, 1.25cqw, 14px); line-height:1.6; margin:-.6cqw 0 2.2cqw; letter-spacing:.02em}
+  .blink{animation:blink 2.4s infinite}
+  @keyframes blink{0%,100%{opacity:.35}50%{opacity:1}}
+  @media (max-width:720px){
+    #stage{width:min(100vw, 120vh)}
+    .legend{display:none}
+    .stats{gap:1.6cqw}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="lock" width="1000" height="780" aria-label="Cross-section of a pin tumbler lock"></canvas>
+
+  <div class="brand">
+    <h1>SPOOL</h1>
+    <div class="sub">A lockpicking study</div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>Lock</span><b id="hudLock">01</b></div>
+    <div class="stat"><span>Pins</span><b id="hudPins">0 / 3</b><div class="pips" id="pips"></div></div>
+    <div class="stat"><span>Time</span><b id="hudTime">0:00</b></div>
+    <div class="stat"><span>Opened</span><b id="hudOpened">0</b></div>
+  </div>
+
+  <div class="legend">
+    <span><kbd>SPACE</kbd>hold tension</span>
+    <span><kbd>MOVE</kbd>aim the pick</span>
+    <span><kbd>HOLD</kbd>lift</span>
+    <span><kbd>R</kbd>drop</span>
+  </div>
+  <div class="corner">
+    <span class="seed" id="seedLabel">SEED —</span>
+    <button class="soundbtn" id="soundBtn" type="button" aria-label="Toggle sound">SOUND ON</button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="overlay show" id="startOverlay">
+    <div class="panel">
+      <div class="eyebrow">Field manual · No. 04</div>
+      <h1>SPOOL</h1>
+      <div class="rule"></div>
+      <p class="lede">A pin tumbler keeps its secret in the order its pins bind. Push the one that
+        resists, wait for the click, and let go before you push it too far.</p>
+      <div class="keys">
+        <div class="keyrow"><kbd>SPACE</kbd><em>hold to apply turning tension</em></div>
+        <div class="keyrow"><kbd>MOVE</kbd><em>slide the pick under a pin</em></div>
+        <div class="keyrow"><kbd>HOLD</kbd><em>lift against the binding pin</em></div>
+      </div>
+      <button class="begin" id="beginBtn" type="button">Insert pick <span>ENTER</span></button>
+      <p class="fine">Synthesised sound. Headphones recommended.</p>
+    </div>
+  </div>
+
+  <div class="overlay" id="winOverlay">
+    <div class="panel">
+      <div class="eyebrow">Tumbler cleared</div>
+      <h2>OPEN</h2>
+      <div class="rule"></div>
+      <div class="readout">
+        <div><span>Pins</span><b id="winPins">5</b></div>
+        <div><span>Time</span><b id="winTime">0:00</b></div>
+        <div><span>Jams</span><b id="winJams">0</b></div>
+      </div>
+      <p class="winline" id="winLine">The shackle gives. Somewhere, a door is less locked than it was.</p>
+      <button class="begin" id="nextBtn" type="button">Next lock <span>ENTER</span></button>
+      <p class="fine">Each lock is dealt fresh. <b>ENTER</b> continues the run.</p>
+    </div>
+  </div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- constants
+  var W = 1000, H = 780;
+  var SHEAR = 470;
+  var KEY_BOTTOM = 652;
+  var KEYWAY_TOP = 636;
+  var KEYWAY_BOTTOM = 690;
+  var SPRING_TOP = 352;
+  var CAVITY = { x: 180, y: 332, w: 640, h: 362 };
+  var DIAL = { x: 915, y: 520, r: 34 };
+  var COL = {
+    bg0: '#0d1216', bg1: '#040608',
+    ink: '#e8e2d4', dim: '#8d939b', faint: '#596068',
+    brass: '#c9a45e', brassHi: '#f2d69c', brassDk: '#6f5529',
+    steel: '#a9b6c2', steelHi: '#e2ebf2', steelDk: '#4d5862',
+    red: '#e05c48', teal: '#6fd6c8'
+  };
+
+  var canvas = document.getElementById('lock');
+  var ctx = canvas.getContext('2d');
+  var stage = document.getElementById('stage');
+  var dpr = 1;
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------------------------------------------------------------- helpers
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    return Math.floor(sec / 60) + ':' + pad2(sec % 60);
+  }
+  function rr(x, y, w, h, r) {
+    r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+  function vgrad(y0, y1, stops) {
+    var g = ctx.createLinearGradient(0, y0, 0, y1);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  }
+  function hgrad(x0, x1, stops) {
+    var g = ctx.createLinearGradient(x0, 0, x1, 0);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    return g;
+  }
+  function label(text, x, y, size, color, align, spacing) {
+    ctx.save();
+    ctx.font = (size || 10) + 'px ' + '"SFMono-Regular", ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = color || COL.faint;
+    ctx.textAlign = align || 'left';
+    ctx.textBaseline = 'middle';
+    if (spacing) {
+      // manual letterspacing keeps the technical stencil look in every browser
+      var chars = text.split('');
+      var widths = chars.map(function (c) { return ctx.measureText(c).width + spacing; });
+      var total = widths.reduce(function (a, b) { return a + b; }, 0) - spacing;
+      var cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
+      for (var i = 0; i < chars.length; i++) {
+        ctx.textAlign = 'left';
+        ctx.fillText(chars[i], cx, y);
+        cx += widths[i];
+      }
+    } else {
+      ctx.fillText(text, x, y);
+    }
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------- audio
+  function Sfx() {
+    this.ctx = null;
+    this.master = null;
+    this.noiseBuf = null;
+    this.scrapeGain = null;
+    this.muted = false;
+  }
+  Sfx.prototype.init = function () {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    var c = new AC();
+    this.ctx = c;
+    this.master = c.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.55;
+    this.master.connect(c.destination);
+
+    var len = Math.floor(c.sampleRate * 1.4);
+    var buf = c.createBuffer(1, len, c.sampleRate);
+    var data = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    this.noiseBuf = buf;
+
+    var src = c.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    var bp = c.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 2000; bp.Q.value = 1.15;
+    var g = c.createGain(); g.gain.value = 0;
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start();
+    this.scrapeGain = g;
+    this.scrapeFilter = bp;
+  };
+  Sfx.prototype.setMuted = function (m) {
+    this.muted = m;
+    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.02);
+  };
+  Sfx.prototype.noiseHit = function (o) {
+    if (!this.ctx) return;
+    o = o || {};
+    var c = this.ctx, t = c.currentTime;
+    var freq = o.freq || 2400, q = o.q || 6, dur = o.dur || 0.05;
+    var gain = o.gain == null ? 0.35 : o.gain;
+    var src = c.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.playbackRate.value = o.rate || 1;
+    var bp = c.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t + dur + 0.02);
+  };
+  Sfx.prototype.tone = function (o) {
+    if (!this.ctx) return;
+    o = o || {};
+    var c = this.ctx, t = c.currentTime;
+    var freq = o.freq || 800, dur = o.dur || 0.08, gain = o.gain == null ? 0.12 : o.gain;
+    var osc = c.createOscillator();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    if (o.slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq + o.slide), t + dur);
+    var g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(g); g.connect(this.master);
+    osc.start(t); osc.stop(t + dur + 0.02);
+  };
+  Sfx.prototype.click = function (size) {
+    size = size || 1;
+    this.noiseHit({ freq: 2400 * size, q: 7.5, dur: 0.05, gain: 0.34, rate: 1 + (Math.random() - 0.5) * 0.2 });
+    this.tone({ freq: 1450 * size, dur: 0.045, gain: 0.055, type: 'triangle', slide: -280 });
+    this.tone({ freq: 190, dur: 0.05, gain: 0.05, type: 'sine', slide: -40 });
+  };
+  Sfx.prototype.set = function () {
+    this.click(1.12);
+    this.tone({ freq: 175, dur: 0.11, gain: 0.13, type: 'sine', slide: -55 });
+    this.noiseHit({ freq: 5200, q: 3, dur: 0.03, gain: 0.06 });
+  };
+  Sfx.prototype.dead = function () { this.click(0.76); };
+  Sfx.prototype.falseSet = function () {
+    this.noiseHit({ freq: 900, q: 1.3, dur: 0.11, gain: 0.16, rate: 0.7 });
+    this.tone({ freq: 118, dur: 0.2, gain: 0.19, type: 'sine', slide: -34 });
+  };
+  Sfx.prototype.ready = function () { this.click(0.86); };
+  Sfx.prototype.stress = function () {
+    this.noiseHit({ freq: 3600, q: 10, dur: 0.03, gain: 0.07, rate: 1.2 });
+    this.tone({ freq: 2200, dur: 0.04, gain: 0.018, type: 'triangle' });
+  };
+  Sfx.prototype.overset = function () {
+    this.noiseHit({ freq: 520, q: 0.7, dur: 0.32, gain: 0.4, rate: 0.55 });
+    this.tone({ freq: 78, dur: 0.34, gain: 0.2, type: 'sawtooth', slide: -22 });
+  };
+  Sfx.prototype.open = function () {
+    var self = this;
+    [0, 90, 175].forEach(function (d, i) {
+      setTimeout(function () { self.click(1.1 + i * 0.12); }, d);
+    });
+    setTimeout(function () {
+      self.tone({ freq: 220, dur: 0.9, gain: 0.09, type: 'sine' });
+      self.tone({ freq: 330, dur: 0.9, gain: 0.07, type: 'sine' });
+      self.tone({ freq: 440, dur: 1.1, gain: 0.05, type: 'sine' });
+      self.tone({ freq: 556, dur: 1.1, gain: 0.035, type: 'sine' });
+    }, 260);
+  };
+  Sfx.prototype.drop = function () {
+    var self = this;
+    for (var i = 0; i < 4; i++) {
+      (function (n) {
+        setTimeout(function () { self.click(0.72 - n * 0.09); }, n * 65);
+      })(i);
+    }
+  };
+  Sfx.prototype.scrape = function (amount) {
+    if (!this.scrapeGain) return;
+    this.scrapeGain.gain.setTargetAtTime(clamp(amount, 0, 1) * 0.045, this.ctx.currentTime, 0.035);
+  };
+
+  var sfx = new Sfx();
+
+  // ---------------------------------------------------------------- state
+  var lock = null;
+  var lockNo = 1;
+  var opened = 0;
+  var jamsThisLock = 0;
+  var phase = 'start'; // start | play | win
+  var lockTime = 0;
+  var columns = [];
+  var pickTargetX = 500;
+  var pickX = 500;
+  var pickIndex = 0;
+  var pointerDown = false;
+  var tensionKey = false;
+  var tensionVis = 0;
+  var openLift = 0;
+  var openVel = 0;
+  var shake = 0;
+  var redFlash = 0;
+  var goldFlash = 0;
+  var particles = [];
+  var hintFlags = { dead: false, spool: false, overset: false, lost: false };
+  var hudAccum = 0;
+  var toastUntil = 0;
+  var toastEl = document.getElementById('toast');
+  var startOverlay = document.getElementById('startOverlay');
+  var winOverlay = document.getElementById('winOverlay');
+  var soundBtn = document.getElementById('soundBtn');
+  var baseSeed = null;
+
+  try {
+    var sp = new URLSearchParams(window.location.search);
+    if (sp.has('seed')) {
+      var v = parseInt(sp.get('seed'), 10);
+      if (!isNaN(v)) baseSeed = v >>> 0;
+    }
+    if (sp.has('lock')) {
+      var lv = parseInt(sp.get('lock'), 10);
+      if (!isNaN(lv) && lv > 0) lockNo = lv;
+    }
+  } catch (e) { /* no URLSearchParams: random session */ }
+
+  function difficulty(n) {
+    if (n <= 1) return { pins: 3, spools: 0 };
+    if (n === 2) return { pins: 4, spools: 0 };
+    if (n === 3) return { pins: 4, spools: 1 };
+    if (n === 4) return { pins: 5, spools: 1 };
+    if (n === 5) return { pins: 5, spools: 2 };
+    if (n === 6) return { pins: 6, spools: 2 };
+    if (n === 7) return { pins: 6, spools: 2 };
+    return { pins: 7, spools: Math.min(3, 2 + Math.floor((n - 7) / 3)) };
+  }
+
+  function layoutColumns(count) {
+    var span = 560;
+    var step = count > 1 ? Math.min(102, span / (count - 1)) : 0;
+    var start = 500 - step * (count - 1) / 2;
+    var out = [];
+    for (var i = 0; i < count; i++) out.push(start + step * i);
+    return out;
+  }
+
+  function newLock(advance) {
+    if (advance) lockNo++;
+    var d = difficulty(lockNo);
+    var seed;
+    if (baseSeed != null) seed = (baseSeed + (lockNo - 1) * 7919) >>> 0;
+    else seed = (Math.random() * 2147483647) | 0;
+    lock = new LockEngine.Lock({ pins: d.pins, spools: d.spools, seed: seed });
+    columns = layoutColumns(lock.pinCount);
+    pickIndex = 0;
+    pickX = columns[0];
+    pickTargetX = columns[0];
+    pointerDown = false;
+    tensionKey = false;
+    tensionVis = 0;
+    openLift = 0;
+    openVel = 0;
+    lockTime = 0;
+    jamsThisLock = 0;
+    phase = 'play';
+    hintFlags = { dead: false, spool: false, overset: false, lost: false };
+    winOverlay.classList.remove('show');
+    startOverlay.classList.remove('show');
+    stage.classList.add('playing');
+    updatePips();
+    updateHud(true);
+    document.getElementById('seedLabel').textContent = 'SEED ' + lock.seedLabel;
+    toast(lockNo === 1 ? 'Hold SPACE for tension. Lift the pin that resists.' : 'Lock ' + pad2(lockNo) + ' — ' + d.pins + ' pins' + (d.spools ? ', ' + d.spools + ' spool' + (d.spools > 1 ? 's' : '') : '') + '.', 4200);
+  }
+
+
+  // ---------------------------------------------------------------- hud
+  var hudLock = document.getElementById('hudLock');
+  var hudPins = document.getElementById('hudPins');
+  var hudTime = document.getElementById('hudTime');
+  var hudOpened = document.getElementById('hudOpened');
+  var pipsEl = document.getElementById('pips');
+
+  function updatePips() {
+    var n = lock ? lock.pinCount : 0;
+    var set = lock ? lock.setCount() : 0;
+    if (pipsEl.childNodes.length !== n) {
+      pipsEl.innerHTML = '';
+      for (var i = 0; i < n; i++) {
+        var s = document.createElement('span');
+        s.className = 'pip';
+        pipsEl.appendChild(s);
+      }
+    }
+    for (var j = 0; j < pipsEl.childNodes.length; j++) {
+      pipsEl.childNodes[j].className = j < set ? 'pip on' : 'pip';
+    }
+  }
+
+  function updateHud(force) {
+    if (!lock) return;
+    var set = lock.setCount();
+    hudLock.textContent = pad2(lockNo);
+    hudPins.textContent = set + ' / ' + lock.pinCount;
+    hudPins.className = set === lock.pinCount ? 'hot' : '';
+    hudTime.textContent = fmtTime(lockTime);
+    hudOpened.textContent = pad2(opened);
+    updatePips();
+  }
+
+  function toast(msg, ms) {
+    toastEl.innerHTML = msg;
+    toastEl.classList.add('show');
+    toastEl.classList.remove('warn');
+    if (/overset|jam|too far/i.test(msg)) toastEl.classList.add('warn');
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(function () { toastEl.classList.remove('show'); }, ms || 3600);
+  }
+
+  // ---------------------------------------------------------------- particles
+  function burst(x, y, color, count, power) {
+    for (var i = 0; i < count; i++) {
+      var a = Math.random() * Math.PI * 2;
+      var sp = Math.random() * power;
+      particles.push({
+        x: x, y: y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - power * 0.5,
+        life: 0.5 + Math.random() * 0.7,
+        max: 1.2,
+        color: color,
+        size: 0.8 + Math.random() * 1.8
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.vy += 560 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  function drawParticles() {
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var a = clamp(p.life / 0.7, 0, 1);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  function drawBackground(t) {
+    var g = ctx.createRadialGradient(500, 420, 80, 500, 420, 700);
+    g.addColorStop(0, '#10161b');
+    g.addColorStop(0.55, '#080b0e');
+    g.addColorStop(1, '#040607');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+
+    // faint technical grid
+    ctx.save();
+    ctx.strokeStyle = 'rgba(110,150,150,.055)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var x = 0; x <= W; x += 50) { ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, H); }
+    for (var y = 0; y <= H; y += 50) { ctx.moveTo(0, y + 0.5); ctx.lineTo(W, y + 0.5); }
+    ctx.stroke();
+    // heavier every 200
+    ctx.strokeStyle = 'rgba(110,150,150,.05)';
+    ctx.beginPath();
+    for (var x2 = 0; x2 <= W; x2 += 200) { ctx.moveTo(x2 + 0.5, 0); ctx.lineTo(x2 + 0.5, H); }
+    for (var y2 = 0; y2 <= H; y2 += 200) { ctx.moveTo(0, y2 + 0.5); ctx.lineTo(W, y2 + 0.5); }
+    ctx.stroke();
+    // corner ticks
+    ctx.strokeStyle = 'rgba(201,164,94,.22)';
+    ctx.lineWidth = 1;
+    var m = 26, l = 16;
+    ctx.beginPath();
+    [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]].forEach(function (c) {
+      ctx.moveTo(c[0], c[1] + c[3] * l); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0] + c[2] * l, c[1]);
+    });
+    ctx.stroke();
+    label('SECTION A—A', 500, 56, 9, 'rgba(141,147,155,.36)', 'center', 5);
+    ctx.restore();
+  }
+
+  function drawShackle() {
+    ctx.save();
+    ctx.translate(0, -openLift);
+    var grad = hgrad(280, 720, [
+      [0, '#2b323a'], [0.18, '#5b6672'], [0.4, '#8794a1'], [0.55, '#4c5560'], [0.8, '#333b44'], [1, '#22282e']
+    ]);
+    ctx.lineCap = 'butt';
+    ctx.beginPath();
+    ctx.moveTo(282, 430);
+    ctx.lineTo(282, 382);
+    ctx.arc(500, 382, 218, Math.PI, Math.PI * 2);
+    ctx.lineTo(718, 430);
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 42;
+    ctx.stroke();
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 34;
+    ctx.stroke();
+    // highlight stripe
+    ctx.beginPath();
+    ctx.moveTo(282, 430); ctx.lineTo(282, 382);
+    ctx.arc(500, 382, 218, Math.PI, Math.PI * 2);
+    ctx.lineTo(718, 430);
+    ctx.strokeStyle = 'rgba(205,222,235,.16)';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    // shackle shadow pocket in the body is drawn by the body later
+    ctx.restore();
+  }
+
+  function drawTensionLever() {
+    var target = tensionKey ? 1 : 0;
+    tensionVis += (target - tensionVis) * 0.18;
+    var ang = -0.42 + tensionVis * 0.16;
+    var px = 152, py = 690;
+    var len = 132;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
+    // arm
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-len, 0);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    ctx.lineWidth = 19;
+    ctx.stroke();
+    ctx.strokeStyle = vgrad(-9, 9, [[0, '#d9b777'], [0.45, '#a98548'], [1, '#5f4821']]);
+    ctx.lineWidth = 15;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,235,190,.28)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // handle knob
+    ctx.beginPath();
+    ctx.arc(-len, 0, 12, 0, Math.PI * 2);
+    ctx.fillStyle = vgrad(-12, 12, [[0, '#e6c88d'], [1, '#7a5c2c']]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20,14,6,.7)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    // pivot
+    ctx.beginPath();
+    ctx.arc(px, py, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#1b1f23';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201,164,94,.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = tensionKey ? COL.brassHi : '#6b5630';
+    ctx.fill();
+    if (tensionKey) {
+      ctx.save();
+      ctx.globalAlpha = 0.35 + Math.sin(performance.now() / 90) * 0.12;
+      ctx.beginPath();
+      ctx.arc(px, py, 16, 0, Math.PI * 2);
+      ctx.strokeStyle = COL.brass;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+    label('TENSION', 54, 612, 8.5, tensionKey ? 'rgba(201,164,94,.85)' : 'rgba(141,147,155,.34)', 'center', 4);
+    // five tiny torque cells
+    for (var i = 0; i < 5; i++) {
+      var on = tensionKey && tensionVis > i / 5;
+      ctx.fillStyle = on ? 'rgba(242,214,156,.9)' : 'rgba(141,147,155,.14)';
+      ctx.fillRect(44, 632 + i * 8, 20, 4);
+    }
+  }
+
+  function drawBody() {
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,.72)';
+    ctx.shadowBlur = 60;
+    ctx.shadowOffsetY = 18;
+    rr(150, 300, 700, 420, 28);
+    ctx.fillStyle = vgrad(300, 720, [
+      [0, '#3a4047'], [0.055, '#242a30'], [0.16, '#171c21'], [0.72, '#111519'], [0.93, '#1b2127'], [1, '#0a0d10']
+    ]);
+    ctx.fill();
+    ctx.restore();
+
+    // rim light
+    rr(150, 300, 700, 420, 28);
+    ctx.strokeStyle = 'rgba(170,190,205,.20)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // bottom rim
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(176, 717);
+    ctx.lineTo(824, 717);
+    ctx.strokeStyle = 'rgba(201,164,94,.12)';
+    ctx.stroke();
+    ctx.restore();
+
+    // shackle sockets in the body
+    [[282, 300], [718, 300]].forEach(function (s) {
+      ctx.save();
+      rr(s[0] - 22, s[1] - 8, 44, 22, 9);
+      ctx.fillStyle = 'rgba(0,0,0,.72)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(160,180,195,.16)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // brushed hairlines
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    for (var y = 320; y < 716; y += 9) {
+      ctx.beginPath();
+      var jitter = ((y * 37) % 17) * 0.08;
+      ctx.moveTo(158 + jitter, y + 0.3);
+      ctx.lineTo(842, y + 0.3);
+      ctx.strokeStyle = (y % 18 === 0) ? '#c9d4dd' : '#7d8790';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // corner screws
+    [[181, 331], [819, 331], [181, 689], [819, 689]].forEach(function (s, i) {
+      ctx.save();
+      ctx.translate(s[0], s[1]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fillStyle = vgrad(-7, 7, [[0, '#3e464e'], [1, '#0e1114']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.6)';
+      ctx.stroke();
+      ctx.rotate(i * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(-4.4, 0); ctx.lineTo(4.4, 0);
+      ctx.strokeStyle = 'rgba(0,0,0,.75)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    label('PIN TUMBLER · MK IV', 500, 710, 8, 'rgba(201,164,94,.17)', 'center', 4);
+  }
+
+  function drawCavity() {
+    rr(CAVITY.x, CAVITY.y, CAVITY.w, CAVITY.h, 13);
+    ctx.fillStyle = '#080b0d';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.85)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(150,175,195,.09)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // bores above the shear line
+    for (var i = 0; i < columns.length; i++) {
+      var x = columns[i];
+      rr(x - 27, 340, 54, SHEAR - 340 + 8, 8);
+      ctx.fillStyle = vgrad(340, SHEAR, [[0, 'rgba(0,0,0,.34)'], [1, 'rgba(0,0,0,.06)']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(150,175,195,.07)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    // spring retainer plate
+    ctx.beginPath();
+    ctx.moveTo(CAVITY.x + 8, 351);
+    ctx.lineTo(CAVITY.x + CAVITY.w - 8, 351);
+    ctx.strokeStyle = 'rgba(150,175,195,.12)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  function drawPlug() {
+    // the brass cylinder face, cut away
+    rr(172, SHEAR, 656, 230, 11);
+    ctx.fillStyle = vgrad(SHEAR, 700, [
+      [0, '#7c6136'], [0.1, '#9a7a44'], [0.42, '#7a5d31'], [0.8, '#4d3a1d'], [1, '#33260f']
+    ]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // machined highlight along the top of the plug
+    ctx.beginPath();
+    ctx.moveTo(186, SHEAR + 2.5);
+    ctx.lineTo(814, SHEAR + 2.5);
+    ctx.strokeStyle = 'rgba(255,230,175,.30)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // plug bores for the key pins
+    for (var i = 0; i < columns.length; i++) {
+      var x = columns[i];
+      rr(x - 26, SHEAR, 52, 178, 7);
+      ctx.fillStyle = vgrad(SHEAR, 648, [[0, 'rgba(10,8,4,.42)'], [0.55, 'rgba(10,8,4,.58)'], [1, 'rgba(10,8,4,.72)']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(30,20,8,.7)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // bore lip
+      ctx.beginPath();
+      ctx.moveTo(x - 26, SHEAR + 1);
+      ctx.lineTo(x - 26, 642);
+      ctx.strokeStyle = 'rgba(255,225,170,.10)';
+      ctx.stroke();
+    }
+
+    // keyway channel
+    rr(176, KEYWAY_TOP, 648, KEYWAY_BOTTOM - KEYWAY_TOP, 24);
+    ctx.fillStyle = vgrad(KEYWAY_TOP, KEYWAY_BOTTOM, [[0, '#040607'], [0.5, '#020304'], [1, '#050708']]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,.8)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(196, KEYWAY_TOP + 3);
+    ctx.lineTo(804, KEYWAY_TOP + 3);
+    ctx.strokeStyle = 'rgba(255,225,170,.16)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // warding ridges hanging from the top lip: the keyway is not a clean slot
+    ctx.save();
+    [254, 404, 604, 754].forEach(function (wx) {
+      rr(wx, KEYWAY_TOP + 2, 20, 19, 3);
+      ctx.fillStyle = vgrad(KEYWAY_TOP, KEYWAY_TOP + 21, [[0, '#9c8046'], [1, '#4a381c']]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // keyway warding: a couple of dark teeth at the bottom
+    ctx.save();
+    ctx.fillStyle = '#0b0e10';
+    for (var k = 0; k < 4; k++) {
+      var kx = 300 + k * 140;
+      ctx.beginPath();
+      ctx.moveTo(kx, KEYWAY_BOTTOM - 18);
+      ctx.lineTo(kx + 26, KEYWAY_BOTTOM - 18);
+      ctx.lineTo(kx + 18, KEYWAY_BOTTOM - 6);
+      ctx.lineTo(kx + 8, KEYWAY_BOTTOM - 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // plug face stamp
+    label('CYL', 205, 600, 8, 'rgba(255,235,190,.14)', 'left', 2);
+  }
+
+  function drawShearLine() {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(CAVITY.x + 4, SHEAR + 0.5);
+    ctx.lineTo(CAVITY.x + CAVITY.w - 4, SHEAR + 0.5);
+    ctx.strokeStyle = 'rgba(255,228,175,.20)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // annotation at the left margin
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(92, SHEAR);
+    ctx.lineTo(178, SHEAR);
+    ctx.strokeStyle = 'rgba(111,214,200,.24)';
+    ctx.stroke();
+    ctx.setLineDash([]);
+    label('SHEAR', 92, SHEAR - 10, 8, 'rgba(111,214,200,.42)', 'left', 3);
+    ctx.restore();
+  }
+
+  function drawSprings() {
+    for (var i = 0; i < lock.pins.length; i++) {
+      var p = lock.pins[i];
+      var x = columns[i];
+      var keyTop = SHEAR + p.gapPx - p.lift * p.gapPx;
+      var driverTop = keyTop - p.driverLen;
+      var y0 = SPRING_TOP + 3, y1 = driverTop - 3;
+      if (y1 <= y0 + 8) y1 = y0 + 8;
+      drawSpring(x, y0, y1);
+    }
+  }
+
+  function drawSpring(x, y0, y1) {
+    var coils = 9;
+    var amp = 10;
+    var N = coils * 2;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (var k = 0; k <= N; k++) {
+      var t = k / N;
+      var yy = lerp(y0, y1, t);
+      var xx = x + (k === 0 || k === N ? 0 : (k % 2 === 0 ? amp : -amp));
+      if (k === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,.65)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = vgrad(y0, y1, [[0, '#8f9ca8'], [0.4, '#d7e0e7'], [1, '#69747e']]);
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPick() {
+    var x = pickX;
+    var p = lock.pins[pickIndex];
+    var gap = p ? p.gapPx : 90;
+    var pinLift = p ? p.lift : 0;
+    var press = pointerDown ? 0.05 : 0;
+    var visualLift = Math.max(pinLift, press);
+    // the pin bottom is at KEY_BOTTOM - lift*gap; the tip sits just beneath it
+    var tipY = KEY_BOTTOM - visualLift * gap - 5;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    var startX = 74, startY = 726;
+    var c1x = x - 120, c1y = 720;
+    var c2x = x - 48, c2y = tipY + 40;
+    var ex = x - 7, ey = tipY + 4;
+
+    // shadow under the pick
+    ctx.beginPath();
+    ctx.moveTo(startX, startY + 5);
+    ctx.bezierCurveTo(c1x, c1y + 5, c2x, c2y + 5, ex, ey + 3);
+    ctx.strokeStyle = 'rgba(0,0,0,.45)';
+    ctx.lineWidth = 9;
+    ctx.stroke();
+
+    // shaft
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+    ctx.strokeStyle = '#2b333a';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(startX, startY - 1);
+    ctx.bezierCurveTo(c1x, c1y - 1, c2x, c2y - 1, ex, ey - 1);
+    ctx.strokeStyle = vgrad(startY - 40, tipY, [[0, '#67737d'], [0.5, '#c9d4dd'], [1, '#8f9ca6']]);
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    // hook tip
+    ctx.beginPath();
+    ctx.moveTo(x - 12, tipY + 10);
+    ctx.lineTo(x - 3, tipY - 2);
+    ctx.lineTo(x + 2, tipY + 6);
+    ctx.strokeStyle = '#dfe8ef';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x - 2, tipY + 2, 2.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#eef4f8';
+    ctx.fill();
+
+    // faint guide from the pick tip up through the selected bore
+    ctx.globalAlpha = 0.13;
+    ctx.beginPath();
+    ctx.moveTo(x, SHEAR - 4);
+    ctx.lineTo(x, tipY - 2);
+    ctx.strokeStyle = COL.teal;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawPins(t) {
+    for (var i = 0; i < lock.pins.length; i++) {
+      var p = lock.pins[i];
+      var x = columns[i];
+      var gap = p.gapPx;
+      var keyBottom = KEY_BOTTOM - p.lift * gap;
+      var keyTop = keyBottom - (182 - gap);
+      var driverTop = keyTop - p.driverLen;
+      var setGlow = p.state === 'set';
+      var overset = p.state === 'overset';
+      var falseSet = p.state === 'false' || p.state === 'ready';
+
+      // bore interior behind the pin
+      ctx.save();
+      rr(x - 23, driverTop - 4, 46, KEY_BOTTOM - driverTop + 6, 4);
+      ctx.fillStyle = 'rgba(0,0,0,.18)';
+      ctx.fill();
+      ctx.restore();
+
+      // key pin (brass, bottom)
+      ctx.save();
+      rr(x - 20, keyTop, 40, keyBottom - keyTop, 5);
+      ctx.fillStyle = vgrad(keyTop, keyBottom, [
+        [0, '#e7c98b'], [0.12, '#d2ae69'], [0.5, '#b08a46'], [0.82, '#87662f'], [1, '#5f4620']
+      ]);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(40,27,10,.85)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // left highlight
+      ctx.beginPath();
+      ctx.moveTo(x - 14, keyTop + 5);
+      ctx.lineTo(x - 14, keyBottom - 5);
+      ctx.strokeStyle = 'rgba(255,241,205,.30)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // chamfer at the top
+      ctx.beginPath();
+      ctx.moveTo(x - 18, keyTop + 2);
+      ctx.lineTo(x + 18, keyTop + 2);
+      ctx.strokeStyle = 'rgba(255,245,215,.34)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // key bitting notch at the bottom (decorative)
+      ctx.beginPath();
+      ctx.arc(x, keyBottom - 1, 3.5, 0, Math.PI, true);
+      ctx.strokeStyle = 'rgba(40,27,10,.55)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // driver pin (steel, top)
+      ctx.save();
+      if (p.type === 'spool') {
+        drawSpoolDriver(x, driverTop, p.driverLen);
+      } else {
+        rr(x - 21, driverTop, 42, p.driverLen, 4);
+        ctx.fillStyle = vgrad(driverTop, driverTop + p.driverLen, [
+          [0, '#e3ebf1'], [0.16, '#b6c2cc'], [0.5, '#89949e'], [0.84, '#5b656f'], [1, '#40484f']
+        ]);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(15,20,24,.9)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x - 15, driverTop + 5);
+        ctx.lineTo(x - 15, driverTop + p.driverLen - 5);
+        ctx.strokeStyle = 'rgba(255,255,255,.28)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // the break between key and driver pin
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x - 20, keyTop);
+      ctx.lineTo(x + 20, keyTop);
+      ctx.strokeStyle = 'rgba(20,14,6,.9)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (setGlow) {
+        var pulse = 0.55 + Math.sin(t * 4 + i) * 0.15;
+        ctx.globalAlpha = pulse;
+        var gg = ctx.createRadialGradient(x, SHEAR, 2, x, SHEAR, 42);
+        gg.addColorStop(0, 'rgba(255,198,110,.5)');
+        gg.addColorStop(1, 'rgba(255,198,110,0)');
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(x, SHEAR, 42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.moveTo(x - 21, SHEAR);
+        ctx.lineTo(x + 21, SHEAR);
+        ctx.strokeStyle = 'rgba(255,225,160,.95)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+      if (overset) {
+        var rg = ctx.createRadialGradient(x, SHEAR - 10, 2, x, SHEAR - 10, 48);
+        rg.addColorStop(0, 'rgba(224,92,72,.55)');
+        rg.addColorStop(1, 'rgba(224,92,72,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath();
+        ctx.arc(x, SHEAR - 10, 48, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (setGlow && p.oversetTimer > 0.16) {
+        // The click is a cue to let go. This ring is the last chance.
+        var warn = clamp((p.oversetTimer - 0.16) / (0.55 - 0.16), 0, 1);
+        ctx.globalAlpha = 0.22 + warn * 0.62;
+        ctx.beginPath();
+        ctx.arc(x, SHEAR, 15 + warn * 13 + Math.sin(t * 34) * 1.6, 0, Math.PI * 2);
+        ctx.strokeStyle = COL.red;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (falseSet) {
+        var fg = ctx.createRadialGradient(x, SHEAR, 2, x, SHEAR, 30);
+        fg.addColorStop(0, 'rgba(214,180,120,.30)');
+        fg.addColorStop(1, 'rgba(214,180,120,0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(x, SHEAR, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawSpoolDriver(x, top, len) {
+    var hw = 21, waist = 12.5;
+    var h = len;
+    ctx.beginPath();
+    ctx.moveTo(x - hw + 4, top);
+    ctx.lineTo(x + hw - 4, top);
+    ctx.quadraticCurveTo(x + hw, top, x + hw, top + 4);
+    ctx.lineTo(x + hw, top + h * 0.3);
+    ctx.lineTo(x + waist, top + h * 0.4);
+    ctx.lineTo(x + waist, top + h * 0.64);
+    ctx.lineTo(x + hw, top + h * 0.74);
+    ctx.lineTo(x + hw, top + h - 4);
+    ctx.quadraticCurveTo(x + hw, top + h, x + hw - 4, top + h);
+    ctx.lineTo(x - hw + 4, top + h);
+    ctx.quadraticCurveTo(x - hw, top + h, x - hw, top + h - 4);
+    ctx.lineTo(x - hw, top + h * 0.74);
+    ctx.lineTo(x - waist, top + h * 0.64);
+    ctx.lineTo(x - waist, top + h * 0.4);
+    ctx.lineTo(x - hw, top + h * 0.3);
+    ctx.lineTo(x - hw, top + 4);
+    ctx.quadraticCurveTo(x - hw, top, x - hw + 4, top);
+    ctx.closePath();
+    ctx.fillStyle = vgrad(top, top + h, [
+      [0, '#eaf1f6'], [0.15, '#bcc8d2'], [0.38, '#93a0aa'], [0.6, '#6e7a84'], [0.86, '#4a545d'], [1, '#353d44']
+    ]);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(15,20,24,.92)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x - 14, top + 5);
+    ctx.lineTo(x - 14, top + h * 0.31);
+    ctx.strokeStyle = 'rgba(255,255,255,.22)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  function drawDial() {
+    var cx = DIAL.x, cy = DIAL.y, r = DIAL.r;
+    ctx.save();
+    // bracket to the body
+    ctx.beginPath();
+    ctx.moveTo(852, cy);
+    ctx.lineTo(cx - r - 2, cy);
+    ctx.strokeStyle = 'rgba(141,147,155,.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // face
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(7,10,12,.92)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201,164,94,.38)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 5, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(141,147,155,.14)';
+    ctx.stroke();
+    // ticks
+    for (var i = 0; i < 24; i++) {
+      var a = (i / 24) * Math.PI * 2 - Math.PI / 2;
+      var r0 = r - (i % 6 === 0 ? 12 : 8);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * (r - 5), cy + Math.sin(a) * (r - 5));
+      ctx.strokeStyle = i % 6 === 0 ? 'rgba(201,164,94,.5)' : 'rgba(141,147,155,.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    // needle
+    var ang = -Math.PI / 2 + lock.rotation * 2.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(ang) * (r - 10), cy + Math.sin(ang) * (r - 10));
+    ctx.strokeStyle = lock.open ? COL.brassHi : '#d8c69e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#d8c69e';
+    ctx.fill();
+    label('PLUG', cx, cy + r + 15, 8, 'rgba(141,147,155,.45)', 'center', 3);
+    label((lock.rotation * 57.2958).toFixed(1) + '°', cx, cy + r + 29, 9, 'rgba(201,164,94,.55)', 'center', 1);
+    ctx.restore();
+  }
+
+  function drawVignette() {
+    var g = ctx.createRadialGradient(500, 420, 260, 500, 420, 760);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,.62)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    if (redFlash > 0.001) {
+      ctx.fillStyle = 'rgba(190,54,40,' + (redFlash * 0.16) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (goldFlash > 0.001) {
+      ctx.fillStyle = 'rgba(242,214,156,' + (goldFlash * 0.12) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function draw(t) {
+    var sx = 0, sy = 0;
+    if (shake > 0.05) {
+      sx = (Math.random() - 0.5) * shake;
+      sy = (Math.random() - 0.5) * shake;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    drawBackground(t);
+    ctx.save();
+    ctx.translate(sx, sy);
+    drawTensionLever();
+    drawShackle();
+    drawBody();
+    drawCavity();
+    drawPlug();
+    drawShearLine();
+    drawSprings();
+    drawPick();
+    drawPins(t);
+    drawParticles();
+    drawDial();
+    ctx.restore();
+    drawVignette();
+  }
+
+  // ---------------------------------------------------------------- events & flow
+  function processEvents() {
+    var evs = lock.drainEvents();
+    for (var i = 0; i < evs.length; i++) {
+      var ev = evs[i];
+      var p = lock.pins[ev.pin];
+      var x = ev.pin != null ? columns[ev.pin] : 500;
+      switch (ev.type) {
+        case 'set':
+          sfx.set();
+          burst(x, SHEAR, '#f2d69c', 14, 150);
+          burst(x, SHEAR, '#c9a45e', 8, 90);
+          break;
+        case 'dead':
+          sfx.dead();
+          if (!hintFlags.dead) {
+            hintFlags.dead = true;
+            toast('That pin is loose. Only the <b>binding pin</b> will stay.', 4000);
+          }
+          break;
+        case 'false':
+          sfx.falseSet();
+          burst(x, SHEAR, '#d8c69e', 8, 70);
+          if (!hintFlags.spool) {
+            hintFlags.spool = true;
+            toast('<b>Spool pin.</b> Hard stop. Let go of the pick, then lift again.', 5000);
+          }
+          break;
+        case 'ready':
+          sfx.ready();
+          break;
+        case 'stress':
+          sfx.stress();
+          break;
+        case 'overset':
+          sfx.overset();
+          shake = 12;
+          redFlash = 1;
+          burst(x, SHEAR - 22, '#e05c48', 16, 170);
+          break;
+        case 'jam':
+          jamsThisLock++;
+          if (!hintFlags.overset) {
+            hintFlags.overset = true;
+            toast('<b>Overset.</b> Release SPACE to drop the pins and start again.', 5200);
+          } else {
+            toast('<b>Overset.</b> Release SPACE.', 3000);
+          }
+          break;
+        case 'drop':
+          sfx.drop();
+          break;
+        case 'unstuck':
+          toast('Jam cleared. All pins dropped. Breathe, then try again.', 3200);
+          break;
+        case 'open':
+          sfx.open();
+          goldFlash = 1;
+                opened++;
+          hudOpened.textContent = pad2(opened);
+          burst(500, 170, '#f2d69c', 40, 230);
+          burst(282, 320, '#d8c69e', 18, 160);
+          burst(718, 320, '#d8c69e', 18, 160);
+          setTimeout(showWin, 1350);
+          break;
+      }
+    }
+  }
+
+  function showWin() {
+    if (!lock || !lock.open || phase === 'win') return;
+    phase = 'win';
+    stage.classList.remove('playing');
+    document.getElementById('winPins').textContent = lock.pinCount;
+    document.getElementById('winTime').textContent = fmtTime(lockTime);
+    document.getElementById('winJams').textContent = jamsThisLock;
+    var lines = [
+      'The shackle gives. Somewhere, a door is less locked than it was.',
+      'Five small decisions, one open lock. No key required.',
+      'The plug turns. The pins keep the shape of your patience.',
+      'A quiet click, and the lock forgets it was ever closed.'
+    ];
+    document.getElementById('winLine').textContent = lines[Math.min(lines.length - 1, Math.floor(Math.random() * lines.length))];
+    winOverlay.classList.add('show');
+  }
+
+  function begin() {
+    if (phase !== 'start') return;
+    sfx.init();
+    newLock(false);
+  }
+
+  function nextLock() {
+    if (phase !== 'win') return;
+    sfx.init();
+    newLock(true);
+  }
+
+  // ---------------------------------------------------------------- input
+  function pointerX(e) {
+    var rect = canvas.getBoundingClientRect();
+    return ((e.clientX - rect.left) / rect.width) * W;
+  }
+
+  function aimAt(x) {
+    if (!columns.length) return;
+    pickTargetX = clamp(x, columns[0] - 26, columns[columns.length - 1] + 26);
+    var best = 0, bestD = Infinity;
+    for (var i = 0; i < columns.length; i++) {
+      var d = Math.abs(columns[i] - pickTargetX);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    pickIndex = best;
+  }
+
+  canvas.addEventListener('pointermove', function (e) {
+    if (phase !== 'play') return;
+    aimAt(pointerX(e));
+  });
+  canvas.addEventListener('pointerdown', function (e) {
+    sfx.init();
+    if (phase !== 'play') return;
+    pointerDown = true;
+    aimAt(pointerX(e));
+    e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+  });
+  window.addEventListener('pointerup', function () { pointerDown = false; });
+  window.addEventListener('pointercancel', function () { pointerDown = false; });
+  canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space') {
+      if (phase === 'play') {
+        tensionKey = true;
+        e.preventDefault();
+      } else if (phase === 'start') {
+        e.preventDefault();
+      } else if (phase === 'win') {
+        e.preventDefault();
+      }
+    } else if (e.code === 'Enter') {
+      if (phase === 'start') begin();
+      else if (phase === 'win') nextLock();
+    } else if (e.code === 'KeyR') {
+      if (phase === 'play' && !lock.open) {
+        lock.reset();
+        lockTime = 0;
+        jamsThisLock = 0;
+        openLift = 0; openVel = 0;
+        toast('Lock dropped. Fresh start on the same pins.', 2600);
+        sfx.drop();
+      }
+    } else if (e.code === 'KeyM') {
+      toggleSound();
+    }
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') tensionKey = false;
+  });
+  window.addEventListener('blur', function () {
+    tensionKey = false;
+    pointerDown = false;
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { tensionKey = false; pointerDown = false; }
+  });
+
+  function toggleSound() {
+    sfx.init();
+    sfx.setMuted(!sfx.muted);
+    soundBtn.textContent = sfx.muted ? 'SOUND OFF' : 'SOUND ON';
+    soundBtn.setAttribute('aria-pressed', String(!sfx.muted));
+  }
+  soundBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    toggleSound();
+  });
+
+  document.getElementById('beginBtn').addEventListener('click', begin);
+  document.getElementById('nextBtn').addEventListener('click', nextLock);
+
+  // ---------------------------------------------------------------- loop
+  var last = performance.now();
+
+  function frame(now) {
+    var dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (dt < 0) dt = 0;
+    var t = now / 1000;
+
+    if (lock) {
+      // ease pick toward the pointer
+      pickX += (pickTargetX - pickX) * Math.min(1, dt * 22);
+
+      if (phase === 'play') {
+        lock.update(dt, {
+          tension: tensionKey && phase === 'play',
+          lift: pointerDown && phase === 'play',
+          pick: pickIndex
+        });
+        processEvents();
+        if (!lock.open) lockTime += dt;
+      } else {
+        // let the lock settle visually, but do not accept input
+        lock.update(dt, { tension: false, lift: false, pick: pickIndex });
+        processEvents();
+      }
+
+      sfx.scrape(phase === 'play' ? lock.scrape : 0);
+
+      // shackle spring
+      var targetLift = lock.open ? 46 : 0;
+      var stiffness = 130, damping = 14;
+      openVel += (targetLift - openLift) * stiffness * dt;
+      openVel *= Math.exp(-damping * dt);
+      openLift += openVel * dt;
+
+      // hull movements
+      shake = Math.max(0, shake - dt * 40);
+      redFlash = Math.max(0, redFlash - dt * 1.5);
+      goldFlash = Math.max(0, goldFlash - dt * 0.9);
+
+      updateParticles(dt);
+
+      hudAccum += dt;
+      if (hudAccum > 0.12) { hudAccum = 0; updateHud(); }
+
+      if (phase === 'play') {
+        var setN = lock.setCount();
+        if (setN > 0 && phase === 'play') hintFlags.lost = true;
+        if (!hintFlags.lost && lockTime > 22 && setN === 0 && lockNo === 1) {
+          hintFlags.lost = true;
+          toast('Hold <b>SPACE</b>, aim at a pin, then hold the mouse button down.', 5200);
+        }
+      }
+    }
+
+    draw(t);
+    requestAnimationFrame(frame);
+  }
+
+  // ---------------------------------------------------------------- boot
+  // Preload the first lock behind the title screen.
+  var d0 = difficulty(lockNo);
+  lock = new LockEngine.Lock({ pins: d0.pins, spools: d0.spools, seed: baseSeed != null ? (baseSeed + (lockNo - 1) * 7919) >>> 0 : 0xC0FFEE });
+  columns = layoutColumns(lock.pinCount);
+  pickX = pickTargetX = columns[0];
+  lockTime = 0;
+  document.getElementById('seedLabel').textContent = 'SEED ' + lock.seedLabel;
+  updatePips();
+  updateHud(true);
+  requestAnimationFrame(frame);
+
+  // Debug/photo hook: ?play=1 starts immediately, ?shot=1 kills overlay fades
+  // so a headless screenshot taken at load sees the table, not the title card.
+  try {
+    if (/[?&]shot=1/.test(window.location.search)) {
+      stage.classList.add('instant');
+      startOverlay.style.transition = 'none';
+      winOverlay.style.transition = 'none';
+    }
+    if (/[?&]play=1/.test(window.location.search)) begin();
+  } catch (e) { /* ignore */ }
+  window.__spool = {
+    get lock() { return lock; },
+    get phase() { return phase; },
+    get columns() { return columns; },
+    get pickIndex() { return pickIndex; },
+    get tension() { return tensionKey; },
+    get pointer() { return pointerDown; },
+    get time() { return lockTime; },
+    get lockNo() { return lockNo; },
+    begin: begin,
+    next: nextLock,
+    toast: toast
+  };
+})();
+</script>
+</body>
+</html>
