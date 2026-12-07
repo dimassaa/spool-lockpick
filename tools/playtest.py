@@ -3,12 +3,12 @@
 Start a local server and a headless Firefox with Marionette enabled:
 
     python3 -m http.server 8765 &
-    mkdir -p /tmp/ffprof
-    firefox --headless --marionette --profile /tmp/ffprof --no-remote about:blank &
+    profile=$(mktemp -d)
+    firefox --headless --marionette --profile "$profile" --no-remote about:blank &
 
 Then run a lock:
 
-    python3 tools/playtest.py 'http://127.0.0.1:8765/index.html?play=1&shot=1&seed=4242&lock=1' /tmp/win.png
+    python3 tools/playtest.py 'http://127.0.0.1:8765/index.html?play=1&shot=1&seed=4242&lock=1' spool-win.png
 
 The script injects helpers that dispatch the same PointerEvent and KeyboardEvent
 objects the game listens for, plays the binding order, handles spool false sets,
@@ -132,7 +132,7 @@ if __name__ == '__main__':
     m = M()
     m.cmd('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
     url = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8765/index.html?play=1&shot=1&seed=4242&lock=1'
-    shot = sys.argv[2] if len(sys.argv) > 2 else '/tmp/play-win.png'
+    shot = sys.argv[2] if len(sys.argv) > 2 else 'spool-win.png'
     m.nav(url)
     m.install()
     print('start', m.state())
